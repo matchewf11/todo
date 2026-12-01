@@ -1,7 +1,14 @@
 CFLAGS = -Wall -Wextra -Wpedantic -Werror
 TARGET = todo
 SRC = main.c
-FLAGS = -lsqlite3
+LDLIBS = -lsqlite3
+
+.PHONY: clean all
+
+all: $(TARGET)
+
+clean:
+	$(RM) .todo.db $(TARGET)
 
 $(TARGET): $(SRC)
-	$(CC) $(FLAGS) $(CFLAGS) -o $@ $^
+	$(CC) $(LDLIBS) $(CFLAGS) -o $@ $(SRC)
