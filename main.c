@@ -1,31 +1,43 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <assert.h>
 #include <sqlite3.h>
 
-#define UNUSED(x) (void)(x)
-
-// TODO: this can be done dynamically
-#define MAX_SCHEDULED 100
-
 void usage(const char *cmd) {
-    fprintf(stderr, "USAGE: %s (add FREQ TASK | seed FILE)\n", cmd);
+    printf("usage: %s <command> [<args>]\n", cmd);
+    printf("Commands:\n");
+    printf("\tadd [-r RECUR_DAYS] TASK    Add tasks.\n");
+    printf("\tlist                        List tasks.\n");
+    printf("\tseed SQL_FILE               Seed db.\n");
 }
 
+// TODO: fix this
 int db_open(sqlite3 **db) {
-    const char *schedule_table =
+    const char *init_sql =
         "CREATE TABLE IF NOT EXISTS tasks"
         "( id INTEGER PRIMARY KEY"
         ", created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"
-        ", description TEXT NOT NULL" // description of the task
-        ", completed_at TEXT" // null if not completed, else the time it was completed
-        ", recur INTEGER" // null if one time task, else how often it recurs (1 is 1 day)
-                          // (TODO: better way to represent this?)
-        ")";
+        ", description TEXT NOT NULL"
+        ", completed_at TEXT"
+        ", recur_days INTEGER"
+        ", next_reset_at TEXT"
+        ", CHECK (completed_at IS NULL OR completed_at > created_at)"
+        ", CHECK (next_reset_at IS NULL OR next_reset_at > created_at)"
+        ", CHECK (completed_at IS NULL OR next_reset_at IS NULL OR completed_at < next_reset_at)"
+        ", CHECK (recur_days IS NULL OR recur_days > 0)"
+        ", CHECK ((next_reset_at IS NULL AND recur_days IS NULL) OR (next_rest_at IS NOT NULL AND recur_days IS NOT NULL))"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_reset_task ON TASKS (next_reset_at)\n"
+        "WHERE completed_at IS NOT NULL AND recur_days IS NOT NULL;";
 
-    // TODO: make this ~/.todo.db
-    const char *db_name = ".todo.db";
+    char *home_path = getenv("HOME");
+    if (!home_path) {
+        fprintf(stderr, "HOME not set in env\n");
+        return -1;
+    }
+
+    // TODO: put this in the root
+    const char *db_name = "./.todo.db";
 
     int rc;
 
@@ -34,8 +46,11 @@ int db_open(sqlite3 **db) {
         return -1;
     }
 
-    rc = sqlite3_exec(*db, schedule_table, NULL, NULL, NULL);
+    char *err_msg;
+    rc = sqlite3_exec(*db, init_sql, NULL, NULL, &err_msg);
     if (rc != SQLITE_OK) {
+        fprintf(stderr, "%s\n", err_msg);
+        sqlite3_free(err_msg);
         sqlite3_close(*db);
         return -1;
     }
@@ -43,10 +58,41 @@ int db_open(sqlite3 **db) {
     return 0;
 }
 
+// TODO: fix this
+int list(sqlite3 *db) {
+    // TODO: add index if we make this query more intense
+    const char *get_tasks = "SELECT description FROM tasks";
+
+    sqlite3_stmt *stmt;
+    int rc;
+
+    rc = sqlite3_prepare_v2(db, get_tasks, -1, &stmt, NULL);
+    if (rc != SQLITE_OK) {
+        return -1;
+    }
+
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        const unsigned char *desc = sqlite3_column_text(stmt, 0);
+        printf("%s\n", desc);
+    }
+    if (rc != SQLITE_DONE) {
+        sqlite3_finalize(stmt);
+        return -1;
+    }
+
+    rc = sqlite3_finalize(stmt);
+    if (rc != SQLITE_OK) {
+        return -1;
+    }
+
+    return 0;
+}
+
+// TODO: fix this
 int add(sqlite3 *db, char *desc, int recur) {
     const char *insert_task =
-        "INSERT INTO tasks (description, recur)"
-        "VALUES (?, ?)";
+        "INSERT INTO tasks (description, recur_days, next_reset_at)"
+        "VALUES (?1, ?2, datetime(julianday('now') + ?2))";
 
     sqlite3_stmt *stmt;
     int rc;
@@ -82,46 +128,25 @@ int add(sqlite3 *db, char *desc, int recur) {
     return 0;
 }
 
+// TODO: fix this
 int refresh_recur(sqlite3 *db) {
-    UNUSED(db);
+    const char *refresh =
+        "UPDATE tasks\n"
+        "SET completed_at = NULL, next_reset_at = next_reset_at + recur_days\n"
+        "WHERE completed_at is not NULL AND recur_days is NOT NULL AND next_reset_at <= CURRENT_TIMESTAMP\n";
 
-    /* const char *recur_sql = */
-    /*     "select id, recur, created_at\n" */
-    /*     "from tasks\n" */
-    /*     "where completed_at is not null and recur is not null\n"; */
-
-    /* sqlite3_stmt *stmt; */
-    /* int rc; */
-
-    /* rc = sqlite3_prepare_v2(db, recur_sql, -1, &stmt, NULL); */
-    /* if (rc != SQLITE_OK) { */
-    /*     return -1; */
-    /* } */
-
-    /* while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) { */
-    /*     int id = sqlite3_column_int(stmt, 0); */
-    /*     int recur = sqlite3_column_int(stmt, 1); */
-    /*     const unsigned char *created_at = sqlite3_column_text(stmt, 2); */
-    /*     UNUSED(id); */
-    /*     UNUSED(recur); */
-    /*     UNUSED(created_at); */
-    /*     // TODO: do something here */
-    /*     // TODO: actually move all the logic to the sql */
-    /* } */
-
-    /* if (rc != SQLITE_DONE) { */
-    /*     sqlite3_finalize(stmt); */
-    /*     return -1; */
-    /* } */
-
-    /* rc = sqlite3_finalize(stmt); */
-    /* if (rc != SQLITE_OK) { */
-    /*     return -1; */
-    /* } */
+    char *err_msg;
+    int rc = sqlite3_exec(db, refresh, NULL, NULL, &err_msg);
+    if (rc != SQLITE_OK) {
+        fprintf(stderr, "%s\n", err_msg);
+        sqlite3_free(err_msg);
+        return -1;
+    }
 
     return 0;
 }
 
+// TODO: fix this
 int seed(sqlite3 *db, char *filename) {
     FILE *fd = fopen(filename, "r");
     if (!fd) {
@@ -129,14 +154,14 @@ int seed(sqlite3 *db, char *filename) {
         return -1;
     }
 
-    // TODO: We should dynamically allocate this
+    // dynamically realloc this
     char buffer[5012];
-
-    // TODO: read more than one line
-    if (fgets(buffer, 5012, fd) == NULL) {
-        fprintf(stderr, "Failure to read seed file\n");
-        fclose(fd);
-        return -1;
+    char linebuffer[256];
+    for (;;) {
+        if (fgets(linebuffer, 256, fd) == NULL) {
+            break;
+        }
+        strcat(buffer, linebuffer);
     }
 
     if (fclose(fd) == EOF) {
@@ -145,7 +170,6 @@ int seed(sqlite3 *db, char *filename) {
     }
 
     char *err_msg;
-
     if (sqlite3_exec(db, buffer, NULL, NULL, &err_msg) != SQLITE_OK) {
         fprintf(stderr, "Failure to run seed file\n");
         if (err_msg) {
@@ -154,16 +178,14 @@ int seed(sqlite3 *db, char *filename) {
         }
         return -1;
     }
-    assert(!err_msg);
 
     return 0;
 }
 
+// TODO: fix this
 int main(int argc, char *argv[]) {
     int main_ret = 1;
 
-    // TODO: todo list
-    // TODO: todo seed *.sql
     // TODO: make freq optional for add
 
     int rc;
@@ -174,12 +196,10 @@ int main(int argc, char *argv[]) {
         goto end_of_main;
     }
 
-    // TODO: renable this
-    /* rc = refresh_recur(db); */
-    /* if (rc != 0) { */
-    /*     sqlite3_close(db); */
-    /*     return 1; */
-    /* } */
+    rc = refresh_recur(db);
+    if (rc != 0) {
+        goto cleanup;
+    }
 
     // We require a sub-command right now
     if (argc < 2) {
@@ -192,21 +212,20 @@ int main(int argc, char *argv[]) {
             usage(argv[0]);
             goto cleanup;
         }
-
         char freq_int = atoi(argv[2]);
         if (freq_int == 0) {
             usage(argv[0]);
             goto cleanup;
         }
-
         if (add(db, argv[3], freq_int) != 0) {
             goto cleanup;
         }
-
     } else if (strcmp(argv[1], "seed") == 0) {
         if (argc != 3 || seed(db, argv[2]) != 0) {
             goto cleanup;
         }
+    } else if (strcmp(argv[1], "list") == 0) {
+        if (list(db) != 0) { goto cleanup; }
     } else {
         goto cleanup;
     }
@@ -220,9 +239,5 @@ cleanup:
     }
 
 end_of_main:
-    if (main_ret != 0) {
-        fprintf(stderr, "An Error Occured\n");
-    }
-
     return main_ret;
 }
