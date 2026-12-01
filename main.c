@@ -20,7 +20,7 @@ int db_open(sqlite3 **db) {
         ", created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"
         ", description TEXT NOT NULL" // description of the task
         ", completed_at TEXT" // null if not completed, else the time it was completed
-        ", recur INTEGER" // null if one time task, else how often it recurs (1 is 1 day)
+        ", recur INTEGER" // null if one time task, else how often it recurs (1 is 1 day) (TODO: better way to represent this?)
         ")";
 
     // TODO: make this ~/.todo.db
