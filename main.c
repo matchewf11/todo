@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <assert.h>
 #include <sqlite3.h>
 
 #define UNUSED(x) (void)(x)
@@ -9,7 +10,7 @@
 #define MAX_SCHEDULED 100
 
 void usage(const char *cmd) {
-    fprintf(stderr, "USAGE: %s add FREQ TASK\n", cmd);
+    fprintf(stderr, "USAGE: %s (add FREQ TASK | seed FILE)\n", cmd);
 }
 
 int db_open(sqlite3 **db) {
@@ -18,7 +19,7 @@ int db_open(sqlite3 **db) {
         "( id INTEGER PRIMARY KEY"
         ", created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"
         ", description TEXT NOT NULL" // description of the task
-        ", completed TEXT" // null if not completed, else the time it was completed
+        ", completed_at TEXT" // null if not completed, else the time it was completed
         ", recur INTEGER" // null if one time task, else how often it recurs (1 is 1 day)
         ")";
 
@@ -81,58 +82,85 @@ int add(sqlite3 *db, char *desc, int recur) {
 }
 
 int refresh_recur(sqlite3 *db) {
-    const char *recur_sql =
-        "select id, recur, created_at\n"
-        "from tasks\n"
-        "where completed is not null and recur is not null\n";
+    UNUSED(db);
 
-    sqlite3_stmt *stmt;
-    int rc;
+    /* const char *recur_sql = */
+    /*     "select id, recur, created_at\n" */
+    /*     "from tasks\n" */
+    /*     "where completed_at is not null and recur is not null\n"; */
 
-    rc = sqlite3_prepare_v2(db, recur_sql, -1, &stmt, NULL);
-    if (rc != SQLITE_OK) {
+    /* sqlite3_stmt *stmt; */
+    /* int rc; */
+
+    /* rc = sqlite3_prepare_v2(db, recur_sql, -1, &stmt, NULL); */
+    /* if (rc != SQLITE_OK) { */
+    /*     return -1; */
+    /* } */
+
+    /* while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) { */
+    /*     int id = sqlite3_column_int(stmt, 0); */
+    /*     int recur = sqlite3_column_int(stmt, 1); */
+    /*     const unsigned char *created_at = sqlite3_column_text(stmt, 2); */
+    /*     UNUSED(id); */
+    /*     UNUSED(recur); */
+    /*     UNUSED(created_at); */
+    /*     // TODO: do something here */
+    /*     // TODO: actually move all the logic to the sql */
+    /* } */
+
+    /* if (rc != SQLITE_DONE) { */
+    /*     sqlite3_finalize(stmt); */
+    /*     return -1; */
+    /* } */
+
+    /* rc = sqlite3_finalize(stmt); */
+    /* if (rc != SQLITE_OK) { */
+    /*     return -1; */
+    /* } */
+
+    return 0;
+}
+
+int seed(sqlite3 *db, char *filename) {
+    FILE *fd = fopen(filename, "r");
+    if (!fd) {
+        fprintf(stderr, "Failure to find seed file\n");
         return -1;
     }
 
-    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
-        int id = sqlite3_column_int(stmt, 0);
-        int recur = sqlite3_column_int(stmt, 1);
-        const unsigned char *created_at = sqlite3_column_text(stmt, 2);
-        /* SQLite-3.54 memory-> SELECT julianday('now'); */
-        /* ╭────────────────────╮ */
-        /* │  julianday('now')  │ */
-        /* ╞════════════════════╡ */
-        /* │ 2461375.3923585187 │ */
-        /* ╰────────────────────╯ */
-        /* SQLite-3.54 memory-> SELECT datetime('now'); */
-        /* ╭─────────────────────╮ */
-        /* │   datetime('now')   │ */
-        /* ╞═════════════════════╡ */
-        /* │ 2026-11-30 21:25:11 │ */
-        /* ╰─────────────────────╯ */
-        // do something here
-        // printf("ROW: id:%d recur:%d created_at:%s\n", id, recur, created_at);
-        // 2026-11-30 09:11:19
-        // TODO: check if these should be reset
-        // this is reset if it is
-        // N % recur == 0
-        // where N is days since start (from 4am)
-    }
+    // TODO: We should dynamically allocate this
+    char buffer[5012];
 
-    if (rc != SQLITE_DONE) {
-        sqlite3_finalize(stmt);
+    // TODO: read more than one line
+    if (fgets(buffer, 5012, fd) == NULL) {
+        fprintf(stderr, "Failure to read seed file\n");
+        fclose(fd);
         return -1;
     }
 
-    rc = sqlite3_finalize(stmt);
-    if (rc != SQLITE_OK) {
+    if (fclose(fd) == EOF) {
+        fprintf(stderr, "Failure to close seed file\n");
         return -1;
     }
+
+    char *err_msg;
+
+    if (sqlite3_exec(db, buffer, NULL, NULL, &err_msg) != SQLITE_OK) {
+        fprintf(stderr, "Failure to run seed file\n");
+        if (err_msg) {
+            printf("%s\n", err_msg);
+            sqlite3_free(err_msg);
+        }
+        return -1;
+    }
+    assert(!err_msg);
 
     return 0;
 }
 
 int main(int argc, char *argv[]) {
+    int main_ret = 1;
+
     // TODO: todo list
     // TODO: todo seed *.sql
     // TODO: make freq optional for add
@@ -142,39 +170,58 @@ int main(int argc, char *argv[]) {
 
     rc = db_open(&db);
     if (rc != 0) {
-        return 1;
+        goto end_of_main;
     }
 
-    rc = refresh_recur(db);
-    if (rc != 0) {
-        sqlite3_close(db);
-        return 1;
-    }
+    // TODO: renable this
+    /* rc = refresh_recur(db); */
+    /* if (rc != 0) { */
+    /*     sqlite3_close(db); */
+    /*     return 1; */
+    /* } */
 
-    if (argc != 4 || strcmp(argv[1], "add") != 0) {
-        sqlite3_close(db);
+    // We require a sub-command right now
+    if (argc < 2) {
         usage(argv[0]);
-        return 1;
+        goto cleanup;
     }
 
-    char *desc = argv[3];
-    char *freq_str = argv[2];
-    char freq_int = atoi(freq_str);
-    if (freq_int == 0) {
-        sqlite3_close(db);
-        usage(argv[0]);
-        return 1;
+    if (strcmp(argv[1], "add") == 0) {
+        if (argc != 4) {
+            usage(argv[0]);
+            goto cleanup;
+        }
+
+        char freq_int = atoi(argv[2]);
+        if (freq_int == 0) {
+            usage(argv[0]);
+            goto cleanup;
+        }
+
+        if (add(db, argv[3], freq_int) != 0) {
+            goto cleanup;
+        }
+
+    } else if (strcmp(argv[1], "seed") == 0) {
+        if (argc != 3 || seed(db, argv[2]) != 0) {
+            goto cleanup;
+        }
+    } else {
+        goto cleanup;
     }
 
-    if (add(db, desc, freq_int) != 0) {
-        sqlite3_close(db);
-        return 1;
-    }
+    main_ret = 0;
 
+cleanup:
     rc = sqlite3_close(db);
     if (rc != SQLITE_OK) {
-        return 1;
+        main_ret = 1;
     }
 
-    return 0;
+end_of_main:
+    if (main_ret != 0) {
+        fprintf(stderr, "An Error Occured\n");
+    }
+
+    return main_ret;
 }

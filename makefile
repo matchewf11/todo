@@ -3,7 +3,7 @@ TARGET = todo
 SRC = main.c
 LDLIBS = -lsqlite3
 
-.PHONY: clean all
+.PHONY: clean all seed
 
 all: $(TARGET)
 
@@ -12,3 +12,6 @@ clean:
 
 $(TARGET): $(SRC)
 	$(CC) $(LDLIBS) $(CFLAGS) -o $@ $(SRC)
+
+seed: $(TARGET)
+	./$^ seed seed.sql
