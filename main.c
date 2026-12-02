@@ -96,6 +96,7 @@ int add(sqlite3 *db, char *desc, int recur) {
 
     sqlite3_stmt *stmt;
     int rc;
+    int fn_ret = -1;
 
     rc = sqlite3_prepare_v2(db, insert_task, -1, &stmt, NULL);
     if (rc != SQLITE_OK) {
@@ -104,28 +105,28 @@ int add(sqlite3 *db, char *desc, int recur) {
 
     rc = sqlite3_bind_text(stmt, 1, desc, -1, SQLITE_STATIC);
     if (rc != SQLITE_OK) {
-        sqlite3_finalize(stmt);
-        return -1;
+        goto cleanup;
     }
 
     rc = sqlite3_bind_int(stmt, 2, recur);
     if (rc != SQLITE_OK) {
-        sqlite3_finalize(stmt);
-        return -1;
+        goto cleanup;
     }
 
     rc = sqlite3_step(stmt);
     if (rc != SQLITE_DONE) {
-        sqlite3_finalize(stmt);
-        return -1;
+        goto cleanup;
     }
 
+    fn_ret = 0;
+
+cleanup:
     rc = sqlite3_finalize(stmt);
     if (rc != SQLITE_OK) {
-        return -1;
+        fn_ret = -1;
     }
 
-    return 0;
+    return fn_ret;
 }
 
 // TODO: fix this
@@ -138,7 +139,7 @@ int refresh_recur(sqlite3 *db) {
     char *err_msg;
     int rc = sqlite3_exec(db, refresh, NULL, NULL, &err_msg);
     if (rc != SQLITE_OK) {
-        fprintf(stderr, "%s\n", err_msg);
+        fprintf(stderr, "Failed To Refresh: %s\n", err_msg);
         sqlite3_free(err_msg);
         return -1;
     }
