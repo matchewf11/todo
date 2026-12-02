@@ -8,7 +8,7 @@ LDLIBS = -lsqlite3
 all: $(TARGET)
 
 clean:
-	$(RM) .todo.db $(TARGET)
+	$(RM) ~/.todo.db $(TARGET)
 
 $(TARGET): $(SRC)
 	$(CC) $(LDLIBS) $(CFLAGS) -o $@ $(SRC)

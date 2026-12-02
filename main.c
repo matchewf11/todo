@@ -39,8 +39,9 @@ int db_open(sqlite3 **db) {
         return -1;
     }
 
-    // TODO: put this in the root
-    const char *db_name = "./.todo.db";
+    // TODO: error handling?
+    char db_name[100];
+    sprintf(db_name, "%s/.todo.db", home_path);
 
     int rc;
 
