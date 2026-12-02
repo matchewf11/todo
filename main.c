@@ -23,14 +23,17 @@ int db_open(sqlite3 **db) {
         ", next_reset_at TEXT"
         ", CHECK (completed_at IS NULL OR completed_at > created_at)"
         ", CHECK (next_reset_at IS NULL OR next_reset_at > created_at)"
-        ", CHECK (completed_at IS NULL OR next_reset_at IS NULL OR completed_at < next_reset_at)"
+        ", CHECK (completed_at IS NULL OR\n"
+        "         next_reset_at IS NULL OR\n"
+        "         completed_at < next_reset_at)"
         ", CHECK (recur_days IS NULL OR recur_days > 0)"
-        ", CHECK ((next_reset_at IS NULL AND recur_days IS NULL) OR (next_rest_at IS NOT NULL AND recur_days IS NOT NULL))"
+        ", CHECK ((next_reset_at IS NULL AND recur_days IS NULL) OR\n"
+        "         (next_reset_at IS NOT NULL AND recur_days IS NOT NULL))"
         ");"
         "CREATE INDEX IF NOT EXISTS idx_reset_task ON TASKS (next_reset_at)\n"
         "WHERE completed_at IS NOT NULL AND recur_days IS NOT NULL;";
 
-    char *home_path = getenv("HOME");
+    const char *home_path = getenv("HOME");
     if (!home_path) {
         fprintf(stderr, "HOME not set in env\n");
         return -1;
@@ -60,8 +63,14 @@ int db_open(sqlite3 **db) {
 
 // TODO: fix this
 int list(sqlite3 *db) {
-    // TODO: add index if we make this query more intense
-    const char *get_tasks = "SELECT description FROM tasks";
+    // If this query were to change, indexes should also be updated to maintain
+    // preformance
+    const char *get_tasks =
+        "SELECT id, description\n"
+        "FROM tasks\n"
+        "WHERE completed_at IS NULL";
+
+    // TODO: index for completed_at?
 
     sqlite3_stmt *stmt;
     int rc;
@@ -72,8 +81,9 @@ int list(sqlite3 *db) {
     }
 
     while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
-        const unsigned char *desc = sqlite3_column_text(stmt, 0);
-        printf("%s\n", desc);
+        int id = sqlite3_column_int(stmt, 0);
+        const unsigned char *desc = sqlite3_column_text(stmt, 1);
+        printf("%d %s\n", id, desc);
     }
     if (rc != SQLITE_DONE) {
         sqlite3_finalize(stmt);
@@ -129,21 +139,21 @@ cleanup:
     return fn_ret;
 }
 
-// TODO: fix this
 int refresh_recur(sqlite3 *db) {
     const char *refresh =
         "UPDATE tasks\n"
-        "SET completed_at = NULL, next_reset_at = next_reset_at + recur_days\n"
-        "WHERE completed_at is not NULL AND recur_days is NOT NULL AND next_reset_at <= CURRENT_TIMESTAMP\n";
+        "SET completed_at = NULL\n"
+        "  , next_reset_at = next_reset_at + recur_days\n"
+        "WHERE completed_at IS NOT NULL AND\n"
+        "      recur_days IS NOT NULL AND\n"
+        "      next_reset_at <= CURRENT_TIMESTAMP\n";
 
     char *err_msg;
-    int rc = sqlite3_exec(db, refresh, NULL, NULL, &err_msg);
-    if (rc != SQLITE_OK) {
+    if (sqlite3_exec(db, refresh, NULL, NULL, &err_msg) != SQLITE_OK) {
         fprintf(stderr, "Failed To Refresh: %s\n", err_msg);
         sqlite3_free(err_msg);
         return -1;
     }
-
     return 0;
 }
 
@@ -151,7 +161,7 @@ int refresh_recur(sqlite3 *db) {
 int seed(sqlite3 *db, char *filename) {
     FILE *fd = fopen(filename, "r");
     if (!fd) {
-        fprintf(stderr, "Failure to find seed file\n");
+        fprintf(stderr, "Seed file does not exist: %s\n", filename);
         return -1;
     }
 
