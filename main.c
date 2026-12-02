@@ -198,6 +198,8 @@ int main(int argc, char *argv[]) {
     int main_ret = 1;
 
     // TODO: make freq optional for add
+    // TODO: add a complete cmd
+    // TODO: allow for tags
 
     int rc;
     sqlite3 *db;
