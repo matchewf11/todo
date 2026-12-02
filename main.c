@@ -23,11 +23,11 @@ int db_open(sqlite3 **db) {
         ", next_reset_at TEXT"
         ", CHECK (completed_at IS NULL OR completed_at > created_at)"
         ", CHECK (next_reset_at IS NULL OR next_reset_at > created_at)"
-        ", CHECK (completed_at IS NULL OR\n"
-        "         next_reset_at IS NULL OR\n"
+        ", CHECK (completed_at IS NULL OR"
+        "         next_reset_at IS NULL OR"
         "         completed_at < next_reset_at)"
         ", CHECK (recur_days IS NULL OR recur_days > 0)"
-        ", CHECK ((next_reset_at IS NULL AND recur_days IS NULL) OR\n"
+        ", CHECK ((next_reset_at IS NULL AND recur_days IS NULL) OR"
         "         (next_reset_at IS NOT NULL AND recur_days IS NOT NULL))"
         ");"
         "CREATE INDEX IF NOT EXISTS idx_reset_task ON TASKS (next_reset_at)\n"
@@ -142,11 +142,11 @@ cleanup:
 int refresh_recur(sqlite3 *db) {
     const char *refresh =
         "UPDATE tasks\n"
-        "SET completed_at = NULL\n"
+        "SET completed_at = NULL"
         "  , next_reset_at = next_reset_at + recur_days\n"
-        "WHERE completed_at IS NOT NULL AND\n"
-        "      recur_days IS NOT NULL AND\n"
-        "      next_reset_at <= CURRENT_TIMESTAMP\n";
+        "WHERE completed_at IS NOT NULL AND"
+        "      recur_days IS NOT NULL AND"
+        "      next_reset_at <= CURRENT_TIMESTAMP";
 
     char *err_msg;
     if (sqlite3_exec(db, refresh, NULL, NULL, &err_msg) != SQLITE_OK) {
